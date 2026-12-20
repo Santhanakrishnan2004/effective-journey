@@ -1,14 +1,12 @@
 import pytest
-from app.config import settings
+from app.config import get_settings , Settings
 from app.main import app, get_answerer, StubAnswerer
+import asyncio
 
-
-import pytest
-from app.main import app, get_answerer
 
 
 class FakeAnswerer:
-    def answer(self, question: str) -> str:
+    async def answer(self, question: str) -> str:
         return "fake answer"
 
 
@@ -65,6 +63,36 @@ def test_ask_wrong_key(client):
     r = client.post("/ask", json={"question": "hi"}, headers={"X-API-Key": "wrong"})
     assert r.status_code == 401
 
+
+class SlowAnswerer:
+    async def answer(self, question: str) -> str:
+        await asyncio.sleep(1)      # longer than the 0.1 s timeout below
+        return "too late"
+
+
+def slow_get_answerer():
+    return SlowAnswerer()
+
+
+def tiny_timeout_settings():
+    return Settings(
+        api_key=get_settings().api_key,   # same key conftest.py sends
+        answer_timeout_seconds=0.1,
+    )
+
+
+@pytest.fixture
+def use_slow_answerer_and_tiny_timeout():
+    app.dependency_overrides[get_answerer] = slow_get_answerer
+    app.dependency_overrides[get_settings] = tiny_timeout_settings
+    yield
+    app.dependency_overrides.clear()
+
+
+def test_ask_timeout_returns_504(client, use_slow_answerer_and_tiny_timeout):
+    r = client.post("/ask", json={"question": "hi"})
+    assert r.status_code == 504
+    assert "too long" in r.json()["detail"]
 
 
 
