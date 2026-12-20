@@ -38,6 +38,29 @@ def test_ask(client):
     assert r.status_code == 200
     assert r.json() == {"answer": "You asked: Majjava", "question_length": 7}
 
+def test_ask_stream(client):
+    r = client.post("/ask/stream", json={"question": "hello there"})
+
+    assert r.status_code == 200
+    assert "text/event-stream" in r.headers["content-type"]
+
+    events = [e for e in r.text.split("\n\n") if e]
+    assert events == [
+        "data: You",
+        "data: asked:",
+        "data: hello",
+        "data: there",
+        "data: [DONE]",
+    ]
+
+
+def test_ask_stream_wrong_key(client):
+    r = client.post(
+        "/ask/stream",
+        json={"question": "hi"},
+        headers={"X-API-Key": "wrong"},
+    )
+    assert r.status_code == 401
 
 @pytest.mark.parametrize(
     "body",
